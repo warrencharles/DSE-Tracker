@@ -1,0 +1,5 @@
+{
+  "name": "DSE Stock Tracker",
+  "description": "Real-time stock tracking for the Dar es Salaam Stock Exchange (DSE).",
+  "requestFramePermissions": []
+}
