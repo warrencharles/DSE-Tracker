@@ -15,6 +15,7 @@ import {
   Plus,
   Minus,
   X,
+  Star,
   ChevronRight,
   ArrowRightLeft
 } from "lucide-react";
@@ -88,14 +89,16 @@ export default function App() {
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [cash, setCash] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [watchlist, setWatchlist] = useState<string[]>([]);
   
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [portfolioHistory, setPortfolioHistory] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSector, setSelectedSector] = useState<string>("All");
-  const [activeTab, setActiveTab] = useState<'market' | 'portfolio' | 'history'>('market');
+  const [activeTab, setActiveTab] = useState<'market' | 'portfolio' | 'history' | 'watchlist'>('market');
   
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [tradeType, setTradeType] = useState<'BUY' | 'SELL'>('BUY');
@@ -169,6 +172,45 @@ export default function App() {
     }
   };
 
+  const fetchWatchlist = async () => {
+    try {
+      const res = await fetch("/api/watchlist");
+      const data = await res.json();
+      setWatchlist(data);
+    } catch (error) {
+      console.error("Failed to fetch watchlist:", error);
+    }
+  };
+
+  const fetchPortfolioHistory = async () => {
+    try {
+      const res = await fetch("/api/portfolio/history");
+      const data = await res.json();
+      setPortfolioHistory(data);
+    } catch (error) {
+      console.error("Failed to fetch portfolio history:", error);
+    }
+  };
+
+  const toggleWatchlist = async (ticker: string) => {
+    const isWatched = watchlist.includes(ticker);
+    try {
+      if (isWatched) {
+        await fetch(`/api/watchlist/${ticker}`, { method: "DELETE" });
+        setWatchlist(prev => prev.filter(t => t !== ticker));
+      } else {
+        await fetch("/api/watchlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticker })
+        });
+        setWatchlist(prev => [...prev, ticker]);
+      }
+    } catch (error) {
+      console.error("Failed to toggle watchlist:", error);
+    }
+  };
+
   const fetchHistory = async (ticker: string) => {
     try {
       const res = await fetch(`/api/stocks/${ticker}/history`);
@@ -183,7 +225,7 @@ export default function App() {
     setRefreshing(true);
     try {
       await fetch("/api/refresh", { method: "POST" });
-      await Promise.all([fetchStocks(), fetchPortfolio(), fetchTransactions()]);
+      await Promise.all([fetchStocks(), fetchPortfolio(), fetchTransactions(), fetchPortfolioHistory()]);
     } catch (error) {
       console.error("Refresh failed:", error);
     } finally {
@@ -225,9 +267,12 @@ export default function App() {
     fetchStocks();
     fetchPortfolio();
     fetchTransactions();
+    fetchWatchlist();
+    fetchPortfolioHistory();
 
     const interval = setInterval(() => {
       fetchStocks();
+      fetchPortfolioHistory();
     }, 60000); // Poll every minute
 
     return () => clearInterval(interval);
@@ -243,6 +288,8 @@ export default function App() {
     (selectedSector === "All" || s.sector === selectedSector) &&
     s.ticker.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const watchlistedStocks = stocks.filter(s => watchlist.includes(s.ticker));
 
   const sectors = ["All", ...new Set(stocks.map(s => s.sector))].filter((v, i, a) => a.indexOf(v) === i);
 
@@ -367,6 +414,16 @@ export default function App() {
             <History className="w-6 h-6" />
             {activeTab === 'history' && <motion.div layoutId="nav-glow" className="absolute inset-0 bg-white/20 rounded-2xl blur-sm" />}
           </button>
+          <button 
+            onClick={() => setActiveTab('watchlist')}
+            className={cn(
+              "p-3 rounded-2xl transition-all group relative",
+              activeTab === 'watchlist' ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/40" : "text-slate-500 hover:text-slate-300"
+            )}
+          >
+            <Star className="w-6 h-6" />
+            {activeTab === 'watchlist' && <motion.div layoutId="nav-glow" className="absolute inset-0 bg-white/20 rounded-2xl blur-sm" />}
+          </button>
         </nav>
 
           {/* List Panel */}
@@ -407,38 +464,113 @@ export default function App() {
             {activeTab === 'market' && (
               <div key="market-list-container" className="space-y-1">
                 {filteredStocks.map((stock) => (
-                  <motion.button
+                  <motion.div
                     key={`market-${stock.ticker}`}
-                    whileHover={{ scale: 1.02, x: 4 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setSelectedTicker(stock.ticker)}
-                    className={cn(
-                      "w-full p-4 rounded-2xl flex items-center justify-between transition-all border",
-                      selectedTicker === stock.ticker 
-                        ? "bg-indigo-600/20 border-indigo-500/50 shadow-lg" 
-                        : "bg-transparent border-transparent hover:bg-slate-800/40"
-                    )}
+                    className="relative group"
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center font-bold text-xs">
-                        {stock.ticker.substring(0, 3)}
+                    <motion.button
+                      whileHover={{ scale: 1.02, x: 4 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => setSelectedTicker(stock.ticker)}
+                      className={cn(
+                        "w-full p-4 rounded-2xl flex items-center justify-between transition-all border",
+                        selectedTicker === stock.ticker 
+                          ? "bg-indigo-600/20 border-indigo-500/50 shadow-lg" 
+                          : "bg-transparent border-transparent hover:bg-slate-800/40"
+                      )}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center font-bold text-xs">
+                          {stock.ticker.substring(0, 3)}
+                        </div>
+                        <div className="text-left">
+                          <div className="font-bold text-sm text-white">{stock.ticker}</div>
+                          <div className="text-[10px] text-slate-500 uppercase font-mono">{stock.sector}</div>
+                        </div>
                       </div>
-                      <div className="text-left">
-                        <div className="font-bold text-sm text-white">{stock.ticker}</div>
-                        <div className="text-[10px] text-slate-500 uppercase font-mono">{stock.sector}</div>
+                      <div className="text-right pr-8">
+                        <div className="font-mono text-sm text-white">{stock.price.toLocaleString()}</div>
+                        <div className={cn(
+                          "text-[10px] font-bold",
+                          stock.change >= 0 ? "text-emerald-400" : "text-rose-400"
+                        )}>
+                          {stock.change > 0 ? "+" : ""}{stock.change}
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono text-sm text-white">{stock.price.toLocaleString()}</div>
-                      <div className={cn(
-                        "text-[10px] font-bold",
-                        stock.change >= 0 ? "text-emerald-400" : "text-rose-400"
-                      )}>
-                        {stock.change > 0 ? "+" : ""}{stock.change}
-                      </div>
-                    </div>
-                  </motion.button>
+                    </motion.button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleWatchlist(stock.ticker);
+                      }}
+                      className={cn(
+                        "absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all",
+                        watchlist.includes(stock.ticker) ? "text-amber-400" : "text-slate-600 hover:text-slate-400"
+                      )}
+                    >
+                      <Star className={cn("w-4 h-4", watchlist.includes(stock.ticker) && "fill-amber-400")} />
+                    </button>
+                  </motion.div>
                 ))}
+              </div>
+            )}
+
+            {activeTab === 'watchlist' && (
+              <div key="watchlist-list-container" className="space-y-1">
+                <div className="px-4 py-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest">Your Watchlist</div>
+                {watchlistedStocks.length === 0 ? (
+                  <div className="p-8 text-center">
+                    <Star className="w-8 h-8 text-slate-700 mx-auto mb-2" />
+                    <p className="text-xs text-slate-500">Your watchlist is empty</p>
+                  </div>
+                ) : (
+                  watchlistedStocks.map((stock) => (
+                    <motion.div
+                      key={`watchlist-${stock.ticker}`}
+                      className="relative group"
+                    >
+                      <motion.button
+                        whileHover={{ scale: 1.02, x: 4 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => setSelectedTicker(stock.ticker)}
+                        className={cn(
+                          "w-full p-4 rounded-2xl flex items-center justify-between transition-all border",
+                          selectedTicker === stock.ticker 
+                            ? "bg-indigo-600/20 border-indigo-500/50 shadow-lg" 
+                            : "bg-transparent border-transparent hover:bg-slate-800/40"
+                        )}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center font-bold text-xs">
+                            {stock.ticker.substring(0, 3)}
+                          </div>
+                          <div className="text-left">
+                            <div className="font-bold text-sm text-white">{stock.ticker}</div>
+                            <div className="text-[10px] text-slate-500 uppercase font-mono">{stock.sector}</div>
+                          </div>
+                        </div>
+                        <div className="text-right pr-8">
+                          <div className="font-mono text-sm text-white">{stock.price.toLocaleString()}</div>
+                          <div className={cn(
+                            "text-[10px] font-bold",
+                            stock.change >= 0 ? "text-emerald-400" : "text-rose-400"
+                          )}>
+                            {stock.change > 0 ? "+" : ""}{stock.change}
+                          </div>
+                        </div>
+                      </motion.button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleWatchlist(stock.ticker);
+                        }}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-lg text-amber-400"
+                      >
+                        <Star className="w-4 h-4 fill-amber-400" />
+                      </button>
+                    </motion.div>
+                  ))
+                )}
               </div>
             )}
 
@@ -568,7 +700,12 @@ export default function App() {
           {activeTab === 'portfolio' ? (
             <div className="max-w-5xl mx-auto space-y-8">
               {/* Portfolio Dashboard */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <div className="bg-indigo-600 border border-indigo-500 rounded-3xl p-6 shadow-xl shadow-indigo-500/20">
+                  <div className="text-[10px] font-bold text-indigo-100 uppercase mb-2">Total Wealth</div>
+                  <div className="text-2xl font-mono font-bold text-white">{totalWealth.toLocaleString()}</div>
+                  <div className="text-[10px] text-indigo-200 mt-1 uppercase">Cash + Market Value</div>
+                </div>
                 <div className="bg-slate-900/40 backdrop-blur-xl border border-slate-700/50 rounded-3xl p-6 shadow-xl">
                   <div className="text-[10px] font-bold text-slate-500 uppercase mb-2">Total Invested</div>
                   <div className="text-2xl font-mono font-bold text-white">{totalInvested.toLocaleString()}</div>
@@ -592,6 +729,55 @@ export default function App() {
                   <div className="text-[10px] font-bold text-slate-500 uppercase mb-2">Cash Balance</div>
                   <div className="text-2xl font-mono font-bold text-white">{cash.toLocaleString()}</div>
                   <div className="text-[10px] text-slate-500 mt-1 uppercase">Available Funds</div>
+                </div>
+              </div>
+
+              {/* Portfolio Performance Chart */}
+              <div className="bg-slate-900/40 backdrop-blur-xl border border-slate-700/50 rounded-[32px] p-8 shadow-xl">
+                <div className="flex items-center gap-3 mb-6">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-500/20 flex items-center justify-center">
+                    <TrendingUp className="w-4 h-4 text-indigo-400" />
+                  </div>
+                  <span className="text-xs font-bold uppercase tracking-widest text-slate-400">Wealth Performance Over Time</span>
+                </div>
+                <div className="h-[250px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={portfolioHistory}>
+                      <defs>
+                        <linearGradient id="colorWealth" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10b981" stopOpacity={0.3}/>
+                          <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#1e293b" />
+                      <XAxis dataKey="timestamp" hide />
+                      <YAxis 
+                        domain={['auto', 'auto']}
+                        orientation="right"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                      />
+                      <Tooltip 
+                        contentStyle={{ 
+                          backgroundColor: '#0f172a', 
+                          border: '1px solid #334155', 
+                          borderRadius: '16px',
+                        }}
+                        labelFormatter={(label) => new Date(label).toLocaleString()}
+                        formatter={(value: any) => [value.toLocaleString() + " TZS", "Total Wealth"]}
+                      />
+                      <Area 
+                        type="monotone" 
+                        dataKey="total_wealth" 
+                        stroke="#10b981" 
+                        strokeWidth={3}
+                        fillOpacity={1} 
+                        fill="url(#colorWealth)" 
+                        animationDuration={1500}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
 
@@ -725,6 +911,17 @@ export default function App() {
                   <div>
                     <div className="flex items-center gap-4">
                       <h2 className="text-6xl font-black tracking-tighter text-white">{selectedStock.ticker}</h2>
+                      <button
+                        onClick={() => toggleWatchlist(selectedStock.ticker)}
+                        className={cn(
+                          "p-2 rounded-xl transition-all border",
+                          watchlist.includes(selectedStock.ticker) 
+                            ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
+                            : "bg-slate-800/50 border-slate-700 text-slate-500 hover:text-slate-300"
+                        )}
+                      >
+                        <Star className={cn("w-6 h-6", watchlist.includes(selectedStock.ticker) && "fill-amber-400")} />
+                      </button>
                       <div className={cn(
                         "px-4 py-1 rounded-full text-[10px] font-bold tracking-widest border",
                         selectedStock.change >= 0 ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400" : "bg-rose-500/10 border-rose-500/30 text-rose-400"

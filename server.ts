@@ -50,6 +50,16 @@ try {
     );
 
     INSERT OR IGNORE INTO settings (key, value) VALUES ('cash_balance', '10000000');
+
+    CREATE TABLE IF NOT EXISTS watchlist (
+      ticker TEXT PRIMARY KEY
+    );
+
+    CREATE TABLE IF NOT EXISTS portfolio_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      total_wealth REAL,
+      timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 } catch (err) {
   console.error("Database initialization failed:", err);
@@ -205,6 +215,27 @@ async function scrapeDSE() {
     }
 
     console.log(`Scraped ${stocks.length} stocks successfully.`);
+    
+    // Record portfolio history after successful scrape
+    try {
+      const portfolio = db.prepare(`
+        SELECT p.quantity, s.price
+        FROM portfolio p
+        JOIN stocks s ON p.ticker = s.ticker
+        WHERE p.quantity > 0
+      `).all();
+      
+      const cashRow = db.prepare("SELECT value FROM settings WHERE key = 'cash_balance'").get();
+      const cash = parseFloat(cashRow?.value || "0");
+      
+      const marketValue = portfolio.reduce((acc: number, item: any) => acc + (item.quantity * item.price), 0);
+      const totalWealth = marketValue + cash;
+      
+      db.prepare("INSERT INTO portfolio_history (total_wealth) VALUES (?)").run(totalWealth);
+    } catch (err) {
+      console.error("Failed to record portfolio history:", err);
+    }
+
     return stocks;
   } catch (error) {
     console.error("Scraping error:", error);
@@ -316,6 +347,41 @@ async function startServer() {
     if (!db) return res.status(500).json({ error: "Database not initialized" });
     const txs = db.prepare("SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 100").all();
     res.json(txs);
+  });
+
+  app.get("/api/watchlist", (req, res) => {
+    if (!db) return res.status(500).json({ error: "Database not initialized" });
+    const watchlist = db.prepare("SELECT ticker FROM watchlist").all();
+    res.json(watchlist.map((w: any) => w.ticker));
+  });
+
+  app.get("/api/portfolio/history", (req, res) => {
+    if (!db) return res.status(500).json({ error: "Database not initialized" });
+    const history = db.prepare("SELECT * FROM portfolio_history ORDER BY timestamp ASC LIMIT 100").all();
+    res.json(history);
+  });
+
+  app.post("/api/watchlist", (req, res) => {
+    if (!db) return res.status(500).json({ error: "Database not initialized" });
+    const { ticker } = req.body;
+    if (!ticker) return res.status(400).json({ error: "Ticker is required" });
+    try {
+      db.prepare("INSERT OR IGNORE INTO watchlist (ticker) VALUES (?)").run(ticker);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to add to watchlist" });
+    }
+  });
+
+  app.delete("/api/watchlist/:ticker", (req, res) => {
+    if (!db) return res.status(500).json({ error: "Database not initialized" });
+    const { ticker } = req.params;
+    try {
+      db.prepare("DELETE FROM watchlist WHERE ticker = ?").run(ticker);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to remove from watchlist" });
+    }
   });
 
   app.get("/api/stocks/:ticker/history", (req, res) => {
